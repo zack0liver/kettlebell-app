@@ -10,28 +10,28 @@
      - [ ] Wire into the workout-timer display, keyed off the current exercise; fall back to the existing static SVG if no animation exists.
      - [ ] Verify performance on mobile with the animation looping for the full timer duration.
    - Source art: 11 static stick-figure SVGs in `illustrations/` (orange KB/equipment accent).
-3. Links to external exercise videos
+3. ~~Links to external exercise videos~~ DONE — "Watch form videos" button in the timer's tap-for-details panel opens a YouTube search for the exercise (`exerciseVideoUrl()`), so there are no per-exercise links to maintain
 4. User-suggested exercises for the database
 5. Better spacing/positioning for the remove (red X) button in workout item rows — tried absolute top-right but felt off, reverted to inline. Needs a better approach.
 6. Workout quality scoring — measure muscle balance (push/pull ratio, anterior/posterior coverage), flag gaps, grade overall workout quality with suggestions to improve
 7. Insights: Show muscle imbalances — flag if certain muscle groups are consistently underworked across logged workouts
 8. ~~Manual Build — sort option for exercise list (alphabetical, by category, by difficulty)~~ DONE — sort dropdown added
-9. Manual Build — highlight favorite/saved exercises in the exercise picker
+9. ~~Manual Build — highlight favorite/saved exercises in the exercise picker~~ DONE — tap the star on any exercise to favorite it (`settings.favoriteExercises`, synced with settings); favorites float to the top under every sort. Exercises that appear in a saved workout get a "Saved" badge
 10. ~~Manual Build — auto-sort exercises by equipment type (KB vs. mat/bodyweight)~~ DONE — included in sort dropdown as "Sort: Equipment"
 11. Nested kettlebell SVG in Settings — refine the kettlebell silhouette shape and improve tap targets for easier interaction on mobile
-12. Workout of the Week — curated/featured workout that rotates weekly
+12. ~~Workout of the Week — curated/featured workout that rotates weekly~~ DONE — `WEEKLY_WORKOUTS` + `renderWorkoutOfTheWeek()` card with a Load button
 13. ~~Revamp muscle activation diagrams — "lit from within" glow (front + back)~~ **DONE & INTEGRATED** — glowing front + back diagrams live in `index.html`. Hand-coded inline SVG (kept the tap-a-muscle interactivity), per-muscle radial-gradient fills + `feGaussianBlur` bloom driven by the app's existing `.active-primary` / `.active-secondary` classes (CSS remap in `style.css`; `app.js` untouched). Source prototype: `future-enhancements/muscle-glow-prototype.html`.
    - Remaining follow-up (optional, deferred):
      - [ ] **Mobile perf:** collapse the per-muscle `feGaussianBlur` filters into a single `<g filter>` wrapping all active regions (one filter pass instead of ~N). Deferred — the diagram only re-renders on tap / tab-open (not animating), so risk is low; revisit only if it feels slow on-device, especially the log-view heatmap where many muscles glow at once.
      - [ ] Swap the reworked SVG into `index.html`, keeping every `id` / `data-muscle` / class so `MUSCLE_MAP` in `app.js` still resolves.
-14. Settings — equipment inventory: add slam ball / medicine ball toggle alongside kettlebell weights, unlocking slam ball and med ball exercises in the exercise database
+14. ~~Settings — equipment inventory: add slam ball / medicine ball toggle alongside kettlebell weights, unlocking slam ball and med ball exercises in the exercise database~~ DONE — "Other Equipment" toggles in Settings
 15. Affiliate links for recommended equipment (kettlebells, slam balls, mats, etc.)
 16. ~~User sign-in and cloud data storage — enable accounts so workout log, saved favorites, and settings sync across devices (currently localStorage only)~~ DONE — Firebase Auth + Firestore implemented
-17. Improve Log page — add workout duration (track time from start to end of workout timer) and estimated calories burned per workout
+17. ~~Improve Log page — add workout duration (track time from start to end of workout timer) and estimated calories burned per workout~~ DONE — duration is logged from the timer; calories are estimated at ~8 METs × body weight × time (new optional Body Weight setting, defaults to 75 kg) and shown in the log modal and each log row
 18. Insights page — allow user to reorder/customize the layout of insight cards (Top Exercises, Weekly Volume, Muscle Coverage, Try These Next)
 19. Workout queue — create a workout now and schedule it for later today or later in the week, with reminders to complete queued workouts
 20. Insights charts — add toggle views for sets by muscle group, total weight moved, and total time; future integration with Apple Watch data (heart rate, calories, activity rings)
-21. Exercise visibility by difficulty — indicate to beginner/intermediate users that more exercises exist at higher levels. One idea: in Manual Build search, show locked exercises grayed out with their difficulty badge but don't allow adding them to the workout
+21. ~~Exercise visibility by difficulty — indicate to beginner/intermediate users that more exercises exist at higher levels. One idea: in Manual Build search, show locked exercises grayed out with their difficulty badge but don't allow adding them to the workout~~ DONE — Manual Build lists exercises above your level (that you have the equipment for) in a grayed-out "More at higher levels" section with a lock icon; tapping one explains how to unlock it
 22. Auth-gate the exercise database — move the EXERCISES array out of app.js and into Firestore, requiring sign-in to fetch it. Prevents the full exercise list from being downloaded by anyone who can access the site. Tradeoff: adds friction for new users browsing before creating an account; exercises are still extractable via DevTools Network tab by a signed-in user, but the bar is meaningfully higher than a public static file.
 23. Design inspiration — a muscle-diagram + exercise site (great muscle diagrams and exercise content) worth drawing from for #13 (muscle diagrams) and #2 (exercise illustrations). Posted by the "websites you should know" guy. TODO: add the actual link — _placeholder, URL TBD_.
 

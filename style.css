@@ -96,6 +96,13 @@
   .exercise-info { flex:1; min-width:0; }
   .exercise-name { font-size:14px; font-weight:600; }
   .exercise-muscles { font-size:11px; color:var(--text2); margin-top:2px; }
+  .fav-btn { flex-shrink:0; width:32px; height:32px; margin:-6px -4px -6px -6px; padding:0; border:none; background:none; cursor:pointer; display:flex; align-items:center; justify-content:center; border-radius:50%; }
+  .fav-btn svg { fill:none; stroke:var(--text2); opacity:.55; transition:all .15s; }
+  .fav-btn.active svg { fill:var(--accent); stroke:var(--accent); opacity:1; }
+  .badge-saved { background:rgba(255,107,53,.12); color:var(--accent); }
+  .exercise-locked-header { font-size:11px; font-weight:700; color:var(--text2); text-transform:uppercase; letter-spacing:.8px; padding:14px 10px 4px; border-top:1px solid var(--border); margin-top:6px; }
+  .exercise-item.locked { opacity:.45; cursor:default; }
+  .exercise-item.locked:active { background:none; }
 
   /* Current workout */
   .workout-item {
@@ -401,6 +408,7 @@
   .fs-desc-panel { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:calc(100% - 48px); max-width:400px; background:var(--surface); border-radius:16px; padding:24px 24px 20px; opacity:0; pointer-events:none; transition:opacity .15s; text-align:center; }
   .fs-desc-name { font-size:20px; font-weight:700; margin-bottom:12px; }
   .fs-desc-text { font-size:16px; line-height:1.6; color:var(--text2); }
+  .fs-desc-video { display:inline-block; margin-top:14px; font-size:14px; font-weight:600; color:var(--accent); text-decoration:none; padding:8px 14px; border:1px solid var(--accent); border-radius:999px; }
   .fs-desc-dismiss { font-size:10px; color:var(--text2); opacity:0.6; letter-spacing:1px; text-transform:uppercase; margin-top:16px; }
   .fs-upnext { font-size:16px; margin-top:8px; color:var(--text2); text-align:center; margin-bottom:16px; }
   .fs-upnext strong { color:var(--text); }

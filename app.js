@@ -2596,12 +2596,49 @@ const EXERCISE_ANIMATIONS = {
 const ALL_WEIGHTS = [8,12,16,20,24,28];
 const KG_TO_LB = {8:18,12:26,16:35,20:44,24:53,28:62};
 
-function saveSettings() {
+function setUnit(unit) {
   const s = getSettings();
-  s.unit = document.getElementById('unit-pref').value;
+  s.unit = unit;
   saveSettingsToStorage(s);
+  renderUnitToggle();
+  renderBodyWeightField();
   renderSettingsChips();
   updatePrefWeightDisplay();
+}
+function renderUnitToggle() {
+  const unit = getSettings().unit || 'lb';
+  document.querySelectorAll('#unit-toggle .toggle-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.unit === unit);
+  });
+}
+
+// ---- Body weight + calorie estimate ----
+const DEFAULT_BODY_KG = 75;
+// ~8 METs: vigorous kettlebell circuit training (Compendium of Physical Activities).
+const KB_WORKOUT_MET = 8;
+const LB_PER_KG = 2.20462;
+function getBodyWeightKg() { return getSettings().bodyWeightKg || null; }
+function setBodyWeight(val) {
+  const s = getSettings();
+  const n = parseFloat(val);
+  if (!n || n <= 0) delete s.bodyWeightKg;
+  else s.bodyWeightKg = Math.round(((s.unit || 'lb') === 'kg' ? n : n / LB_PER_KG) * 10) / 10;
+  saveSettingsToStorage(s);
+  renderBodyWeightField();
+  if (typeof renderLog === 'function') renderLog();
+}
+function renderBodyWeightField() {
+  const input = document.getElementById('body-weight');
+  if (!input) return;
+  const unit = getSettings().unit || 'lb';
+  const kg = getBodyWeightKg();
+  input.value = kg ? Math.round(unit === 'kg' ? kg : kg * LB_PER_KG) : '';
+  document.getElementById('body-weight-unit').textContent = unit;
+}
+function estimateCalories(durationSec) {
+  if (!durationSec || durationSec <= 0) return 0;
+  const kg = getBodyWeightKg() || DEFAULT_BODY_KG;
+  return Math.round(KB_WORKOUT_MET * kg * (durationSec / 3600));
 }
 function getOwnedWeights() { return getSettings().owned || []; }
 function getPreferredWeight() { return getSettings().preferred || null; }
@@ -2643,7 +2680,8 @@ function setDifficulty(level) {
 function openSettings() {
   document.getElementById('settings-modal').classList.add('show');
   const s = getSettings();
-  document.getElementById('unit-pref').value = s.unit || 'lb';
+  renderUnitToggle();
+  renderBodyWeightField();
   const diff = s.difficulty || 'intermediate';
   document.querySelectorAll('#difficulty-toggle .toggle-btn').forEach(btn => {
     btn.classList.toggle('active', btn.textContent.toLowerCase() === diff);
@@ -2891,6 +2929,7 @@ function updateTimerDisplay() {
       const item = currentWorkout[timerCurrentEx];
       document.getElementById('fs-desc-name').textContent = item.exercise.name;
       document.getElementById('fs-desc-text').textContent = item.exercise.desc || '';
+      document.getElementById('fs-desc-video').href = exerciseVideoUrl(item.exercise);
       document.getElementById('fs-exercise-name').textContent = item.exercise.name;
       const wtLabel = (item.weight === 'BW' || item.weight === '—') ? '' : `  —  ${item.weight}`;
       document.getElementById('fs-exercise-detail').textContent =
@@ -2915,6 +2954,13 @@ function updateTimerDisplay() {
 
   renderTimerIllustration();
   document.getElementById('fs-pause-btn').textContent = timerPaused ? 'Resume' : 'Pause';
+}
+
+// External form videos: a YouTube search per exercise (no per-exercise links to maintain).
+function exerciseVideoUrl(ex) {
+  const eq = { kettlebell:'kettlebell', slam_ball:'slam ball', medicine_ball:'medicine ball' }[ex.equipment];
+  const q = eq && !ex.name.toLowerCase().includes(eq) ? `${eq} ${ex.name}` : ex.name;
+  return 'https://www.youtube.com/results?search_query=' + encodeURIComponent(`${q} proper form`);
 }
 
 // Swap the current exercise's animation into the timer. Only rewrites when the exercise
@@ -2976,7 +3022,7 @@ function timerPrevExercise() {
     const dist = Math.sqrt(dx * dx + dy * dy);
     if (dist < 20) {
       // Tap: toggle desc panel (ignore taps on buttons)
-      if (!circuitMode && !e.target.closest('button')) {
+      if (!circuitMode && !e.target.closest('button, a')) {
         e.preventDefault();
         overlay.classList.toggle('illust-expanded');
       }
@@ -3326,38 +3372,102 @@ function generateWorkout() {
 }
 
 // ==================== MANUAL BUILD ====================
+const DIFF_LEVELS = { beginner:['beginner'], intermediate:['beginner','intermediate'], advanced:['beginner','intermediate','advanced'] };
+
+function getFavoriteExercises() { return getSettings().favoriteExercises || []; }
+function toggleFavoriteExercise(id, e) {
+  if (e) e.stopPropagation();
+  const s = getSettings();
+  const favs = new Set(s.favoriteExercises || []);
+  if (favs.has(id)) favs.delete(id); else favs.add(id);
+  s.favoriteExercises = [...favs];
+  saveSettingsToStorage(s);
+  renderExerciseList();
+}
+
+// Exercises the user has the equipment for, but that sit above their Experience Level.
+function getLockedExercises() {
+  const s = getSettings();
+  const allowed = DIFF_LEVELS[s.difficulty || 'intermediate'];
+  const extraEq = s.extraEquipment || [];
+  return EXERCISES.filter(ex => {
+    if (allowed.includes(ex.difficulty)) return false;
+    if (ex.equipment === 'slam_ball' && !extraEq.includes('slam_ball')) return false;
+    if (ex.equipment === 'medicine_ball' && !extraEq.includes('medicine_ball')) return false;
+    return true;
+  });
+}
+function showLockedExercise(id) {
+  const ex = EXERCISES.find(e => e.id === id);
+  if (!ex) return;
+  const lvl = ex.difficulty.charAt(0).toUpperCase() + ex.difficulty.slice(1);
+  showToast(`${lvl} exercise — raise Experience Level in Settings to unlock`);
+}
+
 function renderExerciseList() {
   const search = (document.getElementById('exercise-search').value || '').toLowerCase();
   const cat = document.getElementById('category-filter').value;
   const sort = (document.getElementById('sort-filter') || {}).value || 'default';
-  const filtered = getAvailableExercises().filter(ex => {
+  const matches = ex => {
     if (equipmentFilter !== 'all' && ex.equipment !== equipmentFilter) return false;
     if (cat !== 'all' && ex.category !== cat) return false;
     if (search && !ex.name.toLowerCase().includes(search)) return false;
     return true;
-  });
+  };
+  const filtered = getAvailableExercises().filter(matches);
+  const locked = getLockedExercises().filter(matches);
+  const favs = new Set(getFavoriteExercises());
   const diffOrder = {beginner:0, intermediate:1, advanced:2};
-  if (sort === 'alpha') filtered.sort((a,b) => a.name.localeCompare(b.name));
-  else if (sort === 'difficulty') filtered.sort((a,b) => diffOrder[a.difficulty] - diffOrder[b.difficulty] || a.name.localeCompare(b.name));
-  else if (sort === 'equipment') filtered.sort((a,b) => a.equipment.localeCompare(b.equipment) || a.name.localeCompare(b.name));
+  const sorter = (a,b) => {
+    if (sort === 'alpha') return a.name.localeCompare(b.name);
+    if (sort === 'difficulty') return diffOrder[a.difficulty] - diffOrder[b.difficulty] || a.name.localeCompare(b.name);
+    if (sort === 'equipment') return a.equipment.localeCompare(b.equipment) || a.name.localeCompare(b.name);
+    return 0;
+  };
+  // Favorites always float to the top; the chosen sort applies within each group.
+  // Array.prototype.sort is stable, so 'default' keeps database order.
+  filtered.sort((a,b) => (favs.has(b.id) - favs.has(a.id)) || sorter(a,b));
+  locked.sort((a,b) => diffOrder[a.difficulty] - diffOrder[b.difficulty] || sorter(a,b));
   const savedExIds = new Set(getSavedWorkouts().flatMap(w => w.exercises.map(e => e.id)));
   const eqBadge = { kettlebell:'badge-kb', mat:'badge-mat', slam_ball:'badge-sb', medicine_ball:'badge-mb' };
   const eqLabel = { kettlebell:'KB', mat:'Mat', slam_ball:'SB', medicine_ball:'MB' };
+  const starPath = '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>';
+  const badges = ex => `
+          <span class="badge ${eqBadge[ex.equipment]||'badge-mat'}" style="margin-right:4px">${eqLabel[ex.equipment]||ex.equipment}</span>
+          <span class="badge badge-diff" style="margin-right:4px">${ex.difficulty.charAt(0).toUpperCase()+ex.difficulty.slice(1)}</span>`;
 
   const el = document.getElementById('exercise-list');
-  el.innerHTML = filtered.map(ex => `
-    <div class="exercise-item" onclick="addExercise('${ex.id}')">
+  const rows = filtered.map(ex => {
+    const fav = favs.has(ex.id);
+    return `
+    <div class="exercise-item${fav ? ' favorite' : ''}" onclick="addExercise('${ex.id}')">
+      <button class="fav-btn${fav ? ' active' : ''}" onclick="toggleFavoriteExercise('${ex.id}', event)" aria-label="${fav ? 'Remove from' : 'Add to'} favorites" aria-pressed="${fav}">
+        <svg width="18" height="18" viewBox="0 0 24 24" stroke-width="2" stroke-linejoin="round">${starPath}</svg>
+      </button>
       <div class="exercise-info">
-        <div class="exercise-name">${savedExIds.has(ex.id) ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="var(--accent)" stroke="var(--accent)" stroke-width="2" style="vertical-align:-1px;margin-right:3px"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' : ''}${ex.name}</div>
-        <div class="exercise-muscles">
-          <span class="badge ${eqBadge[ex.equipment]||'badge-mat'}" style="margin-right:4px">${eqLabel[ex.equipment]||ex.equipment}</span>
-          <span class="badge badge-diff" style="margin-right:4px">${ex.difficulty.charAt(0).toUpperCase()+ex.difficulty.slice(1)}</span>
+        <div class="exercise-name">${ex.name}</div>
+        <div class="exercise-muscles">${badges(ex)}
+          ${savedExIds.has(ex.id) ? '<span class="badge badge-saved" style="margin-right:4px">Saved</span>' : ''}
           ${ex.primary.map(m => MUSCLE_NAMES[m]).join(', ')}
         </div>
       </div>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-    </div>
-  `).join('');
+    </div>`;
+  });
+  if (locked.length) {
+    rows.push(`<div class="exercise-locked-header">More at higher levels &middot; ${locked.length}</div>`);
+    locked.forEach(ex => rows.push(`
+    <div class="exercise-item locked" onclick="showLockedExercise('${ex.id}')" aria-disabled="true">
+      <div class="exercise-info">
+        <div class="exercise-name">${ex.name}</div>
+        <div class="exercise-muscles">${badges(ex)}
+          ${ex.primary.map(m => MUSCLE_NAMES[m]).join(', ')}
+        </div>
+      </div>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text2)" stroke-width="2" aria-label="Locked"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+    </div>`));
+  }
+  el.innerHTML = rows.join('');
 }
 function filterExercises() { renderExerciseList(); }
 
@@ -3753,7 +3863,7 @@ function openLogModal() {
   const durMin = Math.floor(logDuration / 60);
   const durSec = logDuration % 60;
   const durLabel = logDuration > 0
-    ? `<div style="font-size:12px;color:var(--text2);margin-bottom:8px">Duration: <strong style="color:var(--text)">${durMin}:${String(durSec).padStart(2,'0')}</strong></div>`
+    ? `<div style="font-size:12px;color:var(--text2);margin-bottom:8px">Duration: <strong style="color:var(--text)">${durMin}:${String(durSec).padStart(2,'0')}</strong> &middot; ~<strong style="color:var(--text)">${estimateCalories(logDuration)}</strong> cal</div>`
     : '';
   summary.innerHTML = durLabel + '<label>Exercises</label>' + currentWorkout.map(item =>
     `<div style="font-size:13px;padding:4px 0">${item.exercise.name} &mdash; ${item.sets}x${item.reps} @ ${item.weight}</div>`
@@ -4082,7 +4192,7 @@ function renderLog() {
       <div class="log-stats">
         <span>${log.exercises.length} exercises</span>
         <span>${totalSets} total sets</span>
-        ${durStr ? `<span>&#9201; ${durStr}</span>` : ''}
+        ${durStr ? `<span>&#9201; ${durStr}</span><span>~${estimateCalories(log.duration)} cal</span>` : ''}
         ${log.notes ? `<span>${log.notes}</span>` : ''}
       </div>
       <div class="log-actions">
