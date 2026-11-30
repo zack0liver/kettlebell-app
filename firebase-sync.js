@@ -297,10 +297,20 @@ function skipMigration() {
 }
 
 // ==================== TOAST ====================
-function showToast(msg) {
+function showToast(msg, opts) {
   const el = document.getElementById('toast');
   if (!el) return;
+  clearTimeout(el._hideTimer);
   el.textContent = msg;
+  el.classList.remove('has-action');
+  if (opts && opts.actionLabel) {
+    const btn = document.createElement('button');
+    btn.className = 'toast-action';
+    btn.textContent = opts.actionLabel;
+    btn.onclick = () => { clearTimeout(el._hideTimer); el.classList.remove('show', 'has-action'); opts.onAction(); };
+    el.appendChild(btn);
+    el.classList.add('has-action');
+  }
   el.classList.add('show');
-  setTimeout(() => el.classList.remove('show'), 2500);
+  el._hideTimer = setTimeout(() => el.classList.remove('show', 'has-action'), (opts && opts.duration) || 2500);
 }

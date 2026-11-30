@@ -420,7 +420,7 @@ const STRETCH_ROUTINES = [
     stretchIds:['neck_release','cross_shoulder','chest_opener','thread_needle','seated_twist','std_hamstring','figure4','kneel_hipflexor','quad_stretch','calf_stretch','deep_squat','child_pose'] },
   { id:'cooldown', name:'Post-Workout Cooldown', subtitle:'Ease down after training',
     stretchIds:['std_hamstring','figure4','kneel_hipflexor','quad_stretch','chest_opener','cross_shoulder','child_pose'] },
-  { id:'quick',    name:'Quick Reset',           subtitle:'~3 minutes',
+  { id:'quick',    name:'Quick Reset',           subtitle:'Fast full-body loosen-up',
     stretchIds:['shoulder_rolls','cat_cow','std_hamstring','kneel_hipflexor','deep_squat'] },
   { id:'upperback_relief', name:'Upper-Back Relief', subtitle:'Melt out mid-back tension',
     stretchIds:['cat_cow','thread_needle','bear_hug','eagle_arms','lat_reach','puppy_pose','seated_twist','child_pose'] },
@@ -2602,8 +2602,22 @@ function setUnit(unit) {
   saveSettingsToStorage(s);
   renderUnitToggle();
   renderBodyWeightField();
+  renderRestToggle();
   renderSettingsChips();
   updatePrefWeightDisplay();
+}
+const REST_OPTIONS = [0, 30, 45, 60, 90, 120];
+const REST_LABELS = { 0:'Off', 30:'30s', 45:'45s', 60:'1:00', 90:'1:30', 120:'2:00' };
+function setRestSec(sec) {
+  const s = getSettings(); s.restSec = sec; saveSettingsToStorage(s); renderRestToggle();
+}
+function renderRestToggle() {
+  const el = document.getElementById('rest-toggle');
+  if (!el) return;
+  const cur = getRestSec();
+  el.innerHTML = REST_OPTIONS.map(r =>
+    `<button class="toggle-btn${r === cur ? ' active' : ''}" onclick="setRestSec(${r})">${REST_LABELS[r]}</button>`
+  ).join('');
 }
 function renderUnitToggle() {
   const unit = getSettings().unit || 'lb';
@@ -2682,6 +2696,7 @@ function openSettings() {
   const s = getSettings();
   renderUnitToggle();
   renderBodyWeightField();
+  renderRestToggle();
   const diff = s.difficulty || 'intermediate';
   document.querySelectorAll('#difficulty-toggle .toggle-btn').forEach(btn => {
     btn.classList.toggle('active', btn.textContent.toLowerCase() === diff);
@@ -2819,17 +2834,119 @@ function toggleExtraEquipment(eq) {
   if (buildMode === 'manual') renderExerciseList();
 }
 
+// Generate screen weight line. New users pick a bell right here instead of hunting in Settings.
 function updatePrefWeightDisplay() {
+  const el = document.getElementById('weight-note');
+  if (!el) return;
   const s = getSettings();
   const unit = s.unit || 'lb';
-  const w = s.preferred;
-  const el = document.getElementById('pref-weight-display');
-  if (!el) return;
-  if (!w) { el.textContent = 'None — select in Settings'; return; }
-  el.textContent = unit === 'kg' ? `${w} kg` : `${KG_TO_LB[w]} lb`;
+  const fmt = kg => unit === 'kg' ? `${kg} kg` : `${KG_TO_LB[kg]} lb`;
+  if (!s.preferred) {
+    el.classList.add('needs-weight');
+    el.innerHTML = `<div class="weight-note-title">Which kettlebell are you using?</div>
+      <div class="weight-chips">${ALL_WEIGHTS.map(kg =>
+        `<button class="weight-chip" onclick="pickFirstWeight(${kg})">${fmt(kg)}</button>`).join('')}</div>
+      <div class="weight-note-sub">You can add more bells in Settings later.</div>`;
+  } else {
+    el.classList.remove('needs-weight');
+    el.innerHTML = `<span>Kettlebell: <strong>${fmt(s.preferred)}</strong></span>
+      <button class="weight-note-change" onclick="openSettings()">Change</button>`;
+  }
+}
+function pickFirstWeight(kg) {
+  const s = getSettings();
+  s.preferred = kg;
+  s.owned = [...new Set([...(s.owned || []), kg])].sort((a, b) => a - b);
+  saveSettingsToStorage(s);
+  updatePrefWeightDisplay();
+  // Fill in any "—" weights on a workout that was built before a weight was chosen.
+  const label = (s.unit || 'lb') === 'kg' ? `${kg} kg` : `${KG_TO_LB[kg]} lb`;
+  let changed = false;
+  currentWorkout.forEach(item => { if (item.weight === '—') { item.weight = label; changed = true; } });
+  if (changed) renderCurrentWorkout();
 }
 
 // ==================== WORKOUT TIMER ====================
+// Wall-clock timing: elapsed = now - start - paused time. A tick counter drifts and stops
+// when iOS suspends the page (screen lock, app switch); timestamps don't.
+let timerStartMs = 0;
+let timerPausedTotalMs = 0;
+let timerPauseStartMs = null;
+let timerSetsDone = [];      // standard: sets completed per exercise; circuit: rounds per exercise
+let timerRestEndSec = null;  // elapsed-second at which the current rest ends (null = not resting)
+let timerTimeUpCued = -1;    // index of the exercise/round whose time-up cue already fired
+
+function getRestSec() { const r = getSettings().restSec; return r == null ? 60 : r; }
+
+// ---- Keep the screen awake during workouts / stretches ----
+let wakeLock = null;
+let wakeLockWanted = false;
+async function requestWakeLock() {
+  wakeLockWanted = true;
+  try {
+    if ('wakeLock' in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch (e) { wakeLock = null; }
+}
+function releaseWakeLock() {
+  wakeLockWanted = false;
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (wakeLockWanted) requestWakeLock(); // the OS drops the lock when the page is hidden
+  if (timerInterval) timerTick();       // catch the clock up immediately
+});
+
+// ---- Audio / haptic cues ----
+let audioCtx = null;
+function initAudio() {
+  // Must run inside a user gesture (Start Workout tap) so iOS lets us play sound later.
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch (e) { audioCtx = null; }
+}
+function beep(freq, startOffset, dur) {
+  if (!audioCtx) return;
+  const t = audioCtx.currentTime + startOffset;
+  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  osc.type = 'sine'; osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(0.35, t + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(t); osc.stop(t + dur + 0.05);
+}
+function timerCue(kind) {
+  try { if (navigator.vibrate) navigator.vibrate(kind === 'rest' ? [120, 80, 120] : [250]); } catch (e) {}
+  if (kind === 'rest') { beep(880, 0, 0.18); beep(1175, 0.22, 0.25); }  // rest over: rising double beep
+  else { beep(660, 0, 0.35); }                                            // exercise time up: single tone
+}
+
+function timerElapsedSec() {
+  const now = Date.now();
+  const pausedNow = timerPauseStartMs ? now - timerPauseStartMs : 0;
+  return Math.max(0, Math.floor((now - timerStartMs - timerPausedTotalMs - pausedNow) / 1000));
+}
+function timerTick() {
+  const sec = timerElapsedSec();
+  if (sec === timerSeconds) return;
+  timerSeconds = sec;
+  if (timerRestEndSec != null && timerSeconds >= timerRestEndSec) {
+    timerRestEndSec = null;
+    timerCue('rest');
+  }
+  const allot = timerExAllotments[timerCurrentEx] || 0;
+  if (allot > 0 && timerTimeUpCued !== timerCurrentEx && timerSeconds - timerExStartSec >= allot) {
+    timerTimeUpCued = timerCurrentEx;
+    if (timerRestEndSec == null) timerCue('timeup');
+  }
+  updateTimerDisplay();
+}
+
 function startWorkoutTimer() {
   if (currentWorkout.length === 0) return;
   timerSeconds = 0;
@@ -2837,6 +2954,13 @@ function startWorkoutTimer() {
   timerCurrentEx = 0;
   timerExStartSec = 0;
   timerShownAnimId = null;
+  timerStartMs = Date.now();
+  timerPausedTotalMs = 0;
+  timerPauseStartMs = null;
+  timerSetsDone = currentWorkout.map(() => 0);
+  timerRestEndSec = null;
+  timerTimeUpCued = -1;
+  hideEndConfirm();
 
   const totalSec = selectedDuration * 60;
 
@@ -2855,19 +2979,58 @@ function startWorkoutTimer() {
 
   // Show fullscreen overlay with fade-in
   const overlay = document.getElementById('timer-fullscreen');
+  overlay.classList.remove('illust-expanded');
   overlay.classList.add('show');
   requestAnimationFrame(() => requestAnimationFrame(() => overlay.classList.add('visible')));
 
+  initAudio();
+  requestWakeLock();
   updateTimerDisplay();
   renderTimerProgress();
 
   if (timerInterval) clearInterval(timerInterval);
-  timerInterval = setInterval(() => {
-    if (!timerPaused) {
-      timerSeconds++;
-      updateTimerDisplay();
+  timerInterval = setInterval(timerTick, 250);
+}
+
+const fmtClock = sec => `${String(Math.floor(sec / 60)).padStart(2,'0')}:${String(sec % 60).padStart(2,'0')}`;
+const fmtShort = sec => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2,'0')}`;
+
+function timerPlannedSets(i) { return parseInt(currentWorkout[i] && currentWorkout[i].sets) || 3; }
+function timerIsLastStep() {
+  if (circuitMode) return timerCurrentEx >= timerPlannedSets(0) - 1;
+  return timerCurrentEx >= currentWorkout.length - 1 && (timerSetsDone[timerCurrentEx] || 0) >= timerPlannedSets(timerCurrentEx) - 1;
+}
+
+// Main action button: "Done set" → rest countdown → next set; advances exercises automatically.
+function timerSetAction() {
+  if (timerRestEndSec != null) { timerRestEndSec = null; updateTimerDisplay(); return; } // Skip rest
+  if (timerIsLastStep()) {
+    if (circuitMode) timerSetsDone = timerSetsDone.map(() => timerCurrentEx + 1);
+    else timerSetsDone[timerCurrentEx] = timerPlannedSets(timerCurrentEx);
+    endWorkout();
+    return;
+  }
+  if (circuitMode) {
+    timerSetsDone = timerSetsDone.map(() => timerCurrentEx + 1);
+    goToTimerStep(timerCurrentEx + 1);
+  } else {
+    const i = timerCurrentEx;
+    if ((timerSetsDone[i] || 0) >= timerPlannedSets(i)) { // revisited a finished exercise: just move on
+      goToTimerStep(i + 1); updateTimerDisplay(); return;
     }
-  }, 1000);
+    timerSetsDone[i] = (timerSetsDone[i] || 0) + 1;
+    if (timerSetsDone[i] >= timerPlannedSets(i)) goToTimerStep(i + 1);
+  }
+  const rest = getRestSec();
+  timerRestEndSec = rest > 0 ? timerSeconds + rest : null;
+  updateTimerDisplay();
+}
+function goToTimerStep(idx) {
+  timerCurrentEx = idx;
+  timerExStartSec = timerSeconds;
+  timerTimeUpCued = -1;
+  document.getElementById('timer-fullscreen').classList.remove('illust-expanded');
+  renderTimerProgress();
 }
 
 function getCircuitRoundLabel(roundIdx) {
@@ -2876,84 +3039,81 @@ function getCircuitRoundLabel(roundIdx) {
 }
 
 function updateTimerDisplay() {
-  const min = Math.floor(timerSeconds / 60);
-  const sec = timerSeconds % 60;
-  document.getElementById('fs-clock').textContent =
-    `${String(min).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
+  document.getElementById('fs-clock').textContent = fmtClock(timerSeconds);
 
   const fsLabel = document.getElementById('fs-label');
   const fsDescPanel = document.getElementById('fs-desc-panel');
   const fsSwipeHint = document.querySelector('.fs-swipe-hint');
+  const allotEl = document.getElementById('fs-exercise-allotment');
+  const setBtn = document.getElementById('fs-set-btn');
+  const resting = timerRestEndSec != null;
+  const allotSec = timerExAllotments[timerCurrentEx] || 0;
+  const remaining = Math.max(0, allotSec - (timerSeconds - timerExStartSec));
+  allotEl.classList.toggle('fs-resting', resting);
+  allotEl.classList.toggle('fs-timeup', !resting && remaining === 0);
+
   if (circuitMode) {
     // Circuit mode: hide desc panel and swipe hint
     if (fsDescPanel) fsDescPanel.style.visibility = 'hidden';
     if (fsSwipeHint) fsSwipeHint.style.display = 'none';
     fsLabel.innerHTML = '&#x21bb; Circuit Mode';
     fsLabel.classList.add('fs-label-circuit');
-    const numRounds = parseInt(currentWorkout[0].sets) || 3;
+    const numRounds = timerPlannedSets(0);
     document.getElementById('fs-exercise-name').textContent = getCircuitRoundLabel(timerCurrentEx);
-
-    const allotSec = timerExAllotments[timerCurrentEx] || 0;
-    const allotMin = Math.floor(allotSec / 60);
-    const allotS = allotSec % 60;
 
     let listHtml = `<div class="fs-circuit-list">`;
     currentWorkout.forEach(item => {
-      const repsLabel = item.reps;
       const wtLabel = (item.weight === 'BW' || item.weight === '—') ? '' : ` — ${item.weight}`;
-      listHtml += `<div><span class="ex-name">${item.exercise.name}</span> <span class="ex-detail">${repsLabel} reps${wtLabel}</span></div>`;
+      listHtml += `<div><span class="ex-name">${item.exercise.name}</span> <span class="ex-detail">${item.reps} reps${wtLabel}</span></div>`;
     });
     listHtml += `</div>`;
     document.getElementById('fs-exercise-detail').innerHTML = listHtml;
-    const elapsedInRound = timerSeconds - timerExStartSec;
-    const remaining = Math.max(0, allotSec - elapsedInRound);
-    const remMin = Math.floor(remaining / 60);
-    const remS = remaining % 60;
-    document.getElementById('fs-exercise-allotment').textContent =
-      `${String(remMin).padStart(2,'0')}:${String(remS).padStart(2,'0')} left this set`;
+    allotEl.textContent = resting ? `Rest ${fmtShort(timerRestEndSec - timerSeconds)}`
+      : remaining > 0 ? `${fmtClock(remaining)} left this round` : `Time's up — finish the round`;
 
-    // Up Next
     const upnextEl = document.getElementById('fs-upnext');
-    if (timerCurrentEx < numRounds - 1) {
-      upnextEl.innerHTML = `Up Next: <strong>${getCircuitRoundLabel(timerCurrentEx + 1)}</strong>`;
-    } else {
-      upnextEl.innerHTML = `<strong>Last set!</strong>`;
-    }
+    upnextEl.innerHTML = timerCurrentEx < numRounds - 1
+      ? `Up Next: <strong>${getCircuitRoundLabel(timerCurrentEx + 1)}</strong>` : `<strong>Last round!</strong>`;
+    setBtn.innerHTML = resting ? 'Skip rest'
+      : timerIsLastStep() ? '&#10003; Finish workout' : `&#10003; Done round ${timerCurrentEx + 1} of ${numRounds}`;
   } else {
     // Standard mode
     if (fsDescPanel) fsDescPanel.style.visibility = '';
     if (fsSwipeHint) fsSwipeHint.style.display = '';
     fsLabel.textContent = 'Total Elapsed';
     fsLabel.classList.remove('fs-label-circuit');
-    if (currentWorkout[timerCurrentEx]) {
-      const item = currentWorkout[timerCurrentEx];
+    const item = currentWorkout[timerCurrentEx];
+    if (item) {
       document.getElementById('fs-desc-name').textContent = item.exercise.name;
       document.getElementById('fs-desc-text').textContent = item.exercise.desc || '';
       document.getElementById('fs-desc-video').href = exerciseVideoUrl(item.exercise);
       document.getElementById('fs-exercise-name').textContent = item.exercise.name;
       const wtLabel = (item.weight === 'BW' || item.weight === '—') ? '' : `  —  ${item.weight}`;
-      document.getElementById('fs-exercise-detail').textContent =
-        `${item.sets} sets x ${item.reps} reps${wtLabel}`;
-      const elapsedInEx = timerSeconds - timerExStartSec;
-      const remaining = Math.max(0, timerExAllotments[timerCurrentEx] - elapsedInEx);
-      const remMin = Math.floor(remaining / 60);
-      const remSec = remaining % 60;
-      document.getElementById('fs-exercise-allotment').textContent =
-        `${String(remMin).padStart(2,'0')}:${String(remSec).padStart(2,'0')} left this exercise`;
+      const planned = timerPlannedSets(timerCurrentEx);
+      const done = timerSetsDone[timerCurrentEx] || 0;
+      document.getElementById('fs-exercise-detail').textContent = done >= planned
+        ? `All ${planned} sets done`
+        : `Set ${done + 1} of ${planned}  ·  ${item.reps} reps${wtLabel}`;
+      allotEl.textContent = resting ? `Rest ${fmtShort(timerRestEndSec - timerSeconds)}`
+        : remaining > 0 ? `~${fmtClock(remaining)} left this exercise` : `Time's up — move on when ready`;
+      setBtn.innerHTML = resting ? 'Skip rest'
+        : timerIsLastStep() ? '&#10003; Finish workout'
+        : done >= planned ? 'Next exercise &rarr;'
+        : `&#10003; Done set ${done + 1} of ${planned}`;
     }
 
-    // Up Next
     const upnextEl = document.getElementById('fs-upnext');
     if (timerCurrentEx < currentWorkout.length - 1) {
-      const nextName = currentWorkout[timerCurrentEx + 1].exercise.name;
-      upnextEl.innerHTML = `Up Next: <strong>${nextName}</strong>`;
+      upnextEl.innerHTML = `Up Next: <strong>${currentWorkout[timerCurrentEx + 1].exercise.name}</strong>`;
     } else {
       upnextEl.innerHTML = `<strong>Last exercise!</strong>`;
     }
   }
+  setBtn.classList.toggle('resting', resting);
 
   renderTimerIllustration();
   document.getElementById('fs-pause-btn').textContent = timerPaused ? 'Resume' : 'Pause';
+  document.getElementById('timer-fullscreen').classList.toggle('timer-paused', timerPaused);
 }
 
 // External form videos: a YouTube search per exercise (no per-exercise links to maintain).
@@ -2990,21 +3150,19 @@ function renderTimerProgress() {
   bar.innerHTML = dots.join('');
 }
 
-function timerTogglePause() { timerPaused = !timerPaused; updateTimerDisplay(); }
+function timerTogglePause() {
+  const now = Date.now();
+  if (timerPaused) { timerPausedTotalMs += now - timerPauseStartMs; timerPauseStartMs = null; }
+  else timerPauseStartMs = now;
+  timerPaused = !timerPaused;
+  updateTimerDisplay();
+}
 function timerNextExercise() {
-  const max = circuitMode ? (parseInt(currentWorkout[0].sets) || 3) - 1 : currentWorkout.length - 1;
-  if (timerCurrentEx < max) {
-    timerCurrentEx++; timerExStartSec = timerSeconds;
-    document.getElementById('timer-fullscreen').classList.remove('illust-expanded');
-    renderTimerProgress(); updateTimerDisplay();
-  }
+  const max = circuitMode ? timerPlannedSets(0) - 1 : currentWorkout.length - 1;
+  if (timerCurrentEx < max) { timerRestEndSec = null; goToTimerStep(timerCurrentEx + 1); updateTimerDisplay(); }
 }
 function timerPrevExercise() {
-  if (timerCurrentEx > 0) {
-    timerCurrentEx--; timerExStartSec = timerSeconds;
-    document.getElementById('timer-fullscreen').classList.remove('illust-expanded');
-    renderTimerProgress(); updateTimerDisplay();
-  }
+  if (timerCurrentEx > 0) { timerRestEndSec = null; goToTimerStep(timerCurrentEx - 1); updateTimerDisplay(); }
 }
 
 // Tap/swipe gestures during workout
@@ -3022,7 +3180,7 @@ function timerPrevExercise() {
     const dist = Math.sqrt(dx * dx + dy * dy);
     if (dist < 20) {
       // Tap: toggle desc panel (ignore taps on buttons)
-      if (!circuitMode && !e.target.closest('button, a')) {
+      if (!circuitMode && !e.target.closest('button, a, .fs-confirm')) {
         e.preventDefault();
         overlay.classList.toggle('illust-expanded');
       }
@@ -3033,9 +3191,23 @@ function timerPrevExercise() {
   });
 })();
 
-function stopWorkoutTimer() {
+// End Workout asks first — it sits right next to Pause and can't be undone.
+function requestEndWorkout() {
+  const totalSets = timerSetsDone.reduce((a, n) => a + n, 0);
+  const setsLabel = circuitMode
+    ? `${Math.max(0, ...timerSetsDone)} round${Math.max(0, ...timerSetsDone) === 1 ? '' : 's'} done`
+    : `${totalSets} set${totalSets === 1 ? '' : 's'} done`;
+  document.getElementById('fs-confirm-sub').textContent = `${fmtShort(timerElapsedSec())} elapsed · ${setsLabel}`;
+  document.getElementById('fs-confirm').classList.add('show');
+}
+function hideEndConfirm() { const el = document.getElementById('fs-confirm'); if (el) el.classList.remove('show'); }
+
+function endWorkout() {
+  hideEndConfirm();
   if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
-  logDuration = timerSeconds;
+  logDuration = timerElapsedSec();
+  timerRestEndSec = null;
+  releaseWakeLock();
   const overlay = document.getElementById('timer-fullscreen');
   overlay.classList.remove('visible');
   setTimeout(() => {
@@ -3083,6 +3255,7 @@ function startStretch(routineId) {
   if (stretchSeq.length === 0) return;
   stretchPaused = false;
   stretchStartMs = Date.now();
+  requestWakeLock();
   dismissStretchPrompt();
   beginStretchSegment(0);
 
@@ -3184,6 +3357,7 @@ function hideStretchOverlay() {
 // Manual End and natural completion both flow through here.
 function endStretchSession(toastMsg) {
   if (stretchInterval) { clearInterval(stretchInterval); stretchInterval = null; }
+  releaseWakeLock();
   const logged = logStretchSession();
   hideStretchOverlay();
   if (logged && toastMsg) showToast(toastMsg);
@@ -3213,8 +3387,10 @@ function logStretchSession() {
 }
 
 // ---- Prompt (on open) + routine picker ----
-function showStretchPrompt() {
-  const r = getSuggestedStretchRoutine();
+function showStretchPrompt(routine, title, startLabel) {
+  const r = routine || getSuggestedStretchRoutine();
+  document.getElementById('stretch-prompt-title').textContent = title || 'Loosen up first?';
+  document.getElementById('stretch-prompt-start').textContent = startLabel || 'Start stretching';
   document.getElementById('stretch-prompt-name').textContent = r.name;
   document.getElementById('stretch-prompt-sub').textContent = `${r.subtitle} · ~${estStretchMinutes(r)} min`;
   const startBtn = document.getElementById('stretch-prompt-start');
@@ -3247,9 +3423,7 @@ function setStretchOnOpen(el) {
 
 // ==================== TAB NAVIGATION ====================
 function updateMusclesTabState() {
-  const btn = document.querySelector('.nav-btn[data-tab="diagram"]');
   const viewBtn = document.getElementById('view-muscles-btn');
-  btn.classList.remove('disabled');
   if (viewBtn) viewBtn.style.display = currentWorkout.length > 0 ? '' : 'none';
 }
 
@@ -3257,7 +3431,9 @@ function switchTab(tab) {
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('tab-' + tab).classList.add('active');
-  document.querySelector(`.nav-btn[data-tab="${tab}"]`).classList.add('active');
+  // Muscles is a sub-view of Build (reached via "View Muscles"), so Build stays highlighted.
+  const navBtn = document.querySelector(`.nav-btn[data-tab="${tab === 'diagram' ? 'build' : tab}"]`);
+  if (navBtn) navBtn.classList.add('active');
   if (tab === 'saved') renderSavedWorkouts();
   if (tab === 'diagram') updateDiagram();
   if (tab === 'log') renderLog();
@@ -3269,7 +3445,7 @@ function switchTab(tab) {
 function setBuildMode(mode) {
   buildMode = mode;
   const modes = ['quick','manual'];
-  document.querySelectorAll('.toggle-group .toggle-btn').forEach((b,i) => {
+  document.querySelectorAll('#build-mode-toggle .toggle-btn').forEach((b,i) => {
     b.classList.toggle('active', modes[i]===mode);
   });
   document.getElementById('quick-mode').style.display = mode==='quick' ? 'block' : 'none';
@@ -3487,6 +3663,9 @@ function addExercise(id) {
   renderCurrentWorkout();
 }
 
+// Deletes act immediately but offer a few seconds to undo.
+function showUndoToast(msg, onUndo) { showToast(msg, { actionLabel: 'Undo', onAction: onUndo, duration: 5000 }); }
+
 // ==================== CURRENT WORKOUT ====================
 function toggleCircuitMode() {
   circuitMode = !circuitMode;
@@ -3500,6 +3679,9 @@ function toggleCircuitMode() {
 function renderCurrentWorkout() {
   const container = document.getElementById('current-workout');
   const list = document.getElementById('workout-exercises');
+  // Workout of the Week only matters while choosing a workout; hide it once one is loaded.
+  const wotw = document.getElementById('wotw-card');
+  if (wotw) wotw.style.display = currentWorkout.length === 0 ? '' : 'none';
   if (currentWorkout.length === 0) {
     container.style.display = 'none';
     document.getElementById('workout-source').style.display = 'none';
@@ -3529,6 +3711,7 @@ function renderCurrentWorkout() {
       <div class="drag-handle"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg></div>
       <div class="workout-item-info" style="flex:1;min-width:0">
         <div class="workout-item-name">${item.exercise.name}</div>
+        <button class="swap-btn" onclick="swapExercise(${i})" aria-label="Swap ${item.exercise.name} for a similar exercise">&#8644; Swap</button>
       </div>
       <div class="workout-item-controls">
         <div class="val-btn" onclick="openPicker(${i},'sets')"><span>Sets</span>${item.sets}</div>
@@ -3539,6 +3722,31 @@ function renderCurrentWorkout() {
       <div class="chip-picker" id="picker-${i}"></div>
     </div>
   `).join('');
+}
+
+// Replace one exercise with a similar one (same equipment, overlapping primary muscles)
+// without regenerating the whole workout.
+function swapExercise(i) {
+  const item = currentWorkout[i];
+  if (!item) return;
+  const cur = item.exercise;
+  const inWorkout = new Set(currentWorkout.map(w => w.exercise.id));
+  const candidates = getAvailableExercises()
+    .filter(ex => !inWorkout.has(ex.id) && ex.equipment === cur.equipment)
+    .map(ex => ({ ex, score: ex.primary.filter(m => cur.primary.includes(m)).length * 3
+                          + ex.secondary.filter(m => cur.primary.includes(m) || cur.secondary.includes(m)).length
+                          + (ex.category === cur.category ? 1 : 0) }))
+    .filter(c => c.score >= 3)
+    .sort((a, b) => b.score - a.score);
+  if (candidates.length === 0) { showToast(`No similar exercise to swap in for ${cur.name}`); return; }
+  // Pick randomly among the closest matches so repeated taps cycle through options.
+  const top = candidates.filter(c => c.score >= candidates[0].score - 1).slice(0, 5);
+  const next = top[Math.floor(Math.random() * top.length)].ex;
+  const prev = { ...item };
+  currentWorkout[i] = { ...item, exercise: next };
+  if (timerSetsDone.length) timerSetsDone[i] = 0;
+  renderCurrentWorkout();
+  showUndoToast(`Swapped in ${next.name}`, () => { currentWorkout[i] = prev; renderCurrentWorkout(); });
 }
 
 function updateItem(i, field, val) {
@@ -3554,7 +3762,16 @@ function updateItem(i, field, val) {
   }
   renderCurrentWorkout();
 }
-function removeItem(i) { currentWorkout.splice(i, 1); renderCurrentWorkout(); }
+function removeItem(i) {
+  const [removed] = currentWorkout.splice(i, 1);
+  const prevSets = timerSetsDone.slice();
+  renderCurrentWorkout();
+  showUndoToast(`Removed ${removed.exercise.name}`, () => {
+    currentWorkout.splice(i, 0, removed);
+    timerSetsDone = prevSets;
+    renderCurrentWorkout();
+  });
+}
 
 let activePicker = null;
 function openPicker(i, field) {
@@ -3668,8 +3885,25 @@ function dragTouchEnd(e, i) {
   }
   touchDragIdx = null;
 }
+function clearWorkoutWithUndo() {
+  if (currentWorkout.length === 0) return;
+  const ids = ['workout-source', 'quick-settings', 'quick-expand-bar', 'saved-source-bar'];
+  const snap = {
+    workout: currentWorkout.slice(), circuit: circuitMode, savedId: loadedSavedId,
+    display: ids.map(id => document.getElementById(id).style.display),
+    source: document.getElementById('workout-source').textContent,
+  };
+  clearWorkout();
+  showUndoToast('Workout cleared', () => {
+    currentWorkout = snap.workout; circuitMode = snap.circuit; loadedSavedId = snap.savedId;
+    document.getElementById('workout-source').textContent = snap.source;
+    renderCurrentWorkout();
+    ids.forEach((id, k) => { document.getElementById(id).style.display = snap.display[k]; });
+  });
+}
 function clearWorkout() {
   currentWorkout = [];
+  timerSetsDone = [];
   circuitMode = false;
   loadedSavedId = null;
   renderCurrentWorkout();
@@ -3689,6 +3923,10 @@ function toggleQuickSettings() {
 }
 
 // ==================== MUSCLE DIAGRAM ====================
+function openMuscleMap(filter) {
+  switchTab('diagram');
+  setDiagramFilter(filter);
+}
 function setDiagramFilter(filter) {
   diagramFilter = filter;
   document.querySelectorAll('.diagram-pill').forEach(p =>
@@ -3748,7 +3986,7 @@ function updateDiagram() {
       return;
     }
     exercises = logs.flatMap(log => log.exercises || []);
-    const labels = { all:'all time', week:'this week', month:'this month', starred:'starred workouts' };
+    const labels = { all:'all time', week:'this week', month:'this month', starred:'saved workouts' };
     summaryHtml = `<div style="font-size:12px;color:var(--text2)">${logs.length} workout${logs.length !== 1 ? 's' : ''} — ${labels[diagramFilter]}</div>`;
     summaryCard.style.display = 'block';
     document.getElementById('diagram-summary-list').innerHTML = summaryHtml;
@@ -3865,9 +4103,22 @@ function openLogModal() {
   const durLabel = logDuration > 0
     ? `<div style="font-size:12px;color:var(--text2);margin-bottom:8px">Duration: <strong style="color:var(--text)">${durMin}:${String(durSec).padStart(2,'0')}</strong> &middot; ~<strong style="color:var(--text)">${estimateCalories(logDuration)}</strong> cal</div>`
     : '';
-  summary.innerHTML = durLabel + '<label>Exercises</label>' + currentWorkout.map(item =>
-    `<div style="font-size:13px;padding:4px 0">${item.exercise.name} &mdash; ${item.sets}x${item.reps} @ ${item.weight}</div>`
-  ).join('');
+  // Prefill with what was actually done in the timer (sets tapped "Done"); fall back to the plan.
+  const tracked = timerSetsDone.length === currentWorkout.length && timerSetsDone.some(n => n > 0);
+  const esc = v => String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  summary.innerHTML = durLabel +
+    `<label>What you did</label><div class="log-ex-hint">Adjust anything that changed. Exercises with 0 sets aren't logged.</div>` +
+    currentWorkout.map((item, i) => {
+      const sets = tracked ? timerSetsDone[i] : item.sets;
+      return `<div class="log-ex-row${parseInt(sets) > 0 ? '' : ' skipped'}" data-i="${i}">
+        <div class="log-ex-name">${item.exercise.name}</div>
+        <div class="log-ex-fields">
+          <label>Sets<input data-f="sets" type="number" inputmode="numeric" min="0" max="20" value="${esc(sets)}" oninput="this.closest('.log-ex-row').classList.toggle('skipped', !(parseInt(this.value) > 0))"></label>
+          <label>Reps<input data-f="reps" type="text" value="${esc(item.reps)}"></label>
+          <label>Wt<input data-f="weight" type="text" value="${esc(item.weight)}"></label>
+        </div>
+      </div>`;
+    }).join('');
   document.getElementById('log-modal').classList.add('show');
 }
 function toggleStar() {
@@ -3884,11 +4135,19 @@ function saveWorkoutLog() {
   const notes = notesEl ? notesEl.value : '';
   if (!date) return;
 
-  const exerciseData = currentWorkout.map(item => ({
-    id: item.exercise.id, name: item.exercise.name,
-    sets: item.sets, reps: item.reps, weight: item.weight,
+  const toData = (item, sets, reps, weight) => ({
+    id: item.exercise.id, name: item.exercise.name, sets, reps, weight,
     primary: item.exercise.primary, secondary: item.exercise.secondary
-  }));
+  });
+  // Log what was actually done (edited in the modal)…
+  const exerciseData = [...document.querySelectorAll('#log-exercise-summary .log-ex-row')].map(row => {
+    const item = currentWorkout[parseInt(row.dataset.i)];
+    const val = f => row.querySelector(`[data-f="${f}"]`).value.trim();
+    return toData(item, parseInt(val('sets')) || 0, val('reps') || item.reps, val('weight') || item.weight);
+  }).filter(e => e.sets > 0);
+  if (exerciseData.length === 0) { showToast('Add at least one set to log this workout'); return; }
+  // …but save the planned workout as the reusable template.
+  const templateData = currentWorkout.map(item => toData(item, item.sets, item.reps, item.weight));
 
   const log = { id: Date.now().toString(36), date, notes, starred: logStarred, duration: logDuration || null, exercises: exerciseData, savedId: loadedSavedId || null };
   const logs = getWorkoutLogs();
@@ -3900,13 +4159,17 @@ function saveWorkoutLog() {
     const customName = (document.getElementById('save-name').value || '').trim();
     const workoutName = customName || `${formatDate(date)} Workout`;
     const saved = getSavedWorkouts();
-    saved.push({ id: Date.now().toString(36), name: workoutName, exercises: exerciseData, created: date });
+    saved.push({ id: Date.now().toString(36), name: workoutName, exercises: templateData, created: date });
     saveSavedWorkouts(saved);
   }
 
   closeLogModal();
   clearWorkout();
   switchTab('log');
+  if (getSettings().stretchOnOpen !== false) {
+    const cooldown = STRETCH_ROUTINES.find(r => r.id === 'cooldown');
+    if (cooldown) setTimeout(() => showStretchPrompt(cooldown, 'Nice work. Cool down?', 'Start cooldown'), 400);
+  }
 }
 
 // ==================== SAVED WORKOUTS ====================
@@ -3982,9 +4245,12 @@ function countSavedUsage(savedId, logs) {
 }
 
 function deleteSaved(id) {
-  saveSavedWorkouts(getSavedWorkouts().filter(s => s.id !== id));
+  const before = getSavedWorkouts().slice();
+  const gone = before.find(s => s.id === id);
+  saveSavedWorkouts(before.filter(s => s.id !== id));
   deleteSavedFromFirestore(id);
   renderSavedWorkouts();
+  showUndoToast(`Deleted ${gone ? gone.name : 'workout'}`, () => { saveSavedWorkouts(before); renderSavedWorkouts(); });
 }
 
 // ==================== EDIT SAVED WORKOUT ====================
@@ -4173,9 +4439,9 @@ function renderLog() {
   if (logs.length === 0 && stretchLogs.length === 0) { list.innerHTML = ''; empty.style.display = 'block'; return; }
 
   const filtered = filterLogsByPill(logs);
-  // Stretch sessions have no starred concept, so they never show under the Starred pill.
+  // Stretch sessions can't be saved, so they never show under the Saved pill.
   const stretchFiltered = logFilter === 'starred' ? [] : filterLogsByKey(stretchLogs, logFilter);
-  const emptyMessages = { week:'Nothing logged this week', month:'Nothing logged this month', starred:'No starred workouts', all:'' };
+  const emptyMessages = { week:'Nothing logged this week', month:'Nothing logged this month', starred:'No saved workouts logged yet', all:'' };
   if (filtered.length === 0 && stretchFiltered.length === 0) { list.innerHTML = `<div class="empty-state"><p>${emptyMessages[logFilter] || 'Nothing logged'}</p></div>`; empty.style.display = 'none'; return; }
   empty.style.display = 'none';
 
@@ -4187,7 +4453,7 @@ function renderLog() {
       : null;
     entries.push({ date: log.date, html: `
     <div class="log-entry">
-      <div class="log-date">${log.starred?'<svg width="12" height="12" viewBox="0 0 24 24" fill="var(--accent)" stroke="var(--accent)" stroke-width="2" style="vertical-align:-1px;margin-right:4px"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>':''}${formatDate(log.date)}</div>
+      <div class="log-date">${log.starred?'<svg width="12" height="12" viewBox="0 0 24 24" fill="var(--accent)" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" style="vertical-align:-1px;margin-right:4px" aria-label="Saved"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>':''}${formatDate(log.date)}</div>
       <div class="log-exercises">${log.exercises.map(e => e.name).join(', ')}</div>
       <div class="log-stats">
         <span>${log.exercises.length} exercises</span>
@@ -4221,8 +4487,10 @@ function renderLog() {
 }
 
 function deleteStretchLog(id) {
-  saveStretchLogs(getStretchLogs().filter(l => l.id !== id));
+  const before = getStretchLogs().slice();
+  saveStretchLogs(before.filter(l => l.id !== id));
   renderLog();
+  showUndoToast('Stretch session deleted', () => { saveStretchLogs(before); renderLog(); });
 }
 
 function reloadWorkout(logId) {
@@ -4241,10 +4509,12 @@ function reloadWorkout(logId) {
 }
 
 function deleteLog(logId) {
-  const logs = getWorkoutLogs().filter(l => l.id !== logId);
+  const before = getWorkoutLogs().slice();
+  const logs = before.filter(l => l.id !== logId);
   saveWorkoutLogs(logs);
   deleteLogFromFirestore(logId);
   renderLog();
+  showUndoToast('Workout deleted', () => { saveWorkoutLogs(before); renderLog(); if (typeof renderInsights === 'function') renderInsights(); });
 }
 
 function formatDate(dateStr) {
@@ -4576,4 +4846,10 @@ renderExerciseList();
 renderLog();
 updateMusclesTabState();
 renderWorkoutOfTheWeek();
-if (getSettings().stretchOnOpen !== false) showStretchPrompt();
+// Don't greet first-time visitors with a pop-up; suggest a stretch on return visits only.
+(function maybeShowStretchOnOpen() {
+  let returning = false;
+  try { returning = localStorage.getItem('kf_returning') === '1'; localStorage.setItem('kf_returning', '1'); } catch (e) {}
+  returning = returning || getWorkoutLogs().length > 0 || getStretchLogs().length > 0;
+  if (returning && getSettings().stretchOnOpen !== false) showStretchPrompt();
+})();
