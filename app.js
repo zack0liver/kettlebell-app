@@ -2906,9 +2906,14 @@ function initAudio() {
   // Must run inside a user gesture (Start Workout tap) so iOS lets us play sound later.
   try {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
+    // Safari reports 'interrupted' after app switches / calls; any non-running state needs a resume.
+    if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
   } catch (e) { audioCtx = null; }
 }
+// iOS only lets audio resume inside a user gesture, so every tap in the timer re-arms sound
+// (e.g. after switching apps mid-workout). touchend/click are the gestures Safari accepts.
+['touchend', 'click'].forEach(evt => document.getElementById('timer-fullscreen')
+  .addEventListener(evt, () => { if (timerInterval) initAudio(); }, { passive: true }));
 function beep(freq, startOffset, dur) {
   if (!audioCtx) return;
   const t = audioCtx.currentTime + startOffset;
