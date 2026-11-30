@@ -80,6 +80,23 @@
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
+.toast.has-action {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  pointer-events: auto;
+  padding: 8px 10px 8px 18px;
+  white-space: nowrap;
+}
+.toast-action {
+  background: none;
+  border: none;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 6px 8px;
+  cursor: pointer;
+}
 
 /* Loading spinner */
 .auth-loading {

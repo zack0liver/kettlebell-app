@@ -35,6 +35,30 @@
 22. Auth-gate the exercise database — move the EXERCISES array out of app.js and into Firestore, requiring sign-in to fetch it. Prevents the full exercise list from being downloaded by anyone who can access the site. Tradeoff: adds friction for new users browsing before creating an account; exercises are still extractable via DevTools Network tab by a signed-in user, but the bar is meaningfully higher than a public static file.
 23. Design inspiration — a muscle-diagram + exercise site (great muscle diagrams and exercise content) worth drawing from for #13 (muscle diagrams) and #2 (exercise illustrations). Posted by the "websites you should know" guy. TODO: add the actual link — _placeholder, URL TBD_.
 
+
+## UX Review — Nov 30, 2026
+
+Usability pass over every tab and the core flows at phone width. Items 1–8 are implemented; 9–13 and the polish list are still open.
+
+1. ~~**Workout timer reliability**~~ DONE — elapsed time is computed from wall-clock timestamps (no drift or stall when the phone locks / app switches; paused time excluded); Screen Wake Lock keeps the display on during workouts and stretches; a tone + vibration fires when an exercise's time allotment runs out and when rest ends. (iOS Safari doesn't support vibration, so iPhone gets the tone only; the silent switch mutes it.)
+2. ~~**Safety net for destructive actions**~~ DONE — End Workout asks to confirm ("Keep going" / "End & log workout"); removing an exercise, Clear, swapping, and deleting a log entry, stretch session or saved workout all show a 5-second Undo toast.
+3. ~~**Set tracking in the timer**~~ DONE — "Done set N of M" button with a rest countdown (Settings → Rest Between Sets: Off/30s/45s/1:00/1:30/2:00, default 1:00); exercises auto-advance after the last set; circuit mode uses "Done round". The log screen is prefilled with the sets actually completed and every exercise's sets/reps/weight is editable; exercises with 0 sets aren't logged. Saving to Saved Workouts still stores the full planned workout as the template.
+4. ~~**First-visit stretch pop-up**~~ DONE — the "Loosen up first?" prompt only appears on return visits; after logging a workout the app offers the Post-Workout Cooldown instead. Setting renamed "Stretch suggestions". Quick Reset subtitle no longer repeats the time.
+5. ~~**New user has no weight**~~ DONE — Generate shows "Which kettlebell are you using?" with tappable weights when none is set (also fills any "—" weights in the current workout); afterwards a compact "Kettlebell: 35 lb · Change" line.
+6. ~~**Star means four things**~~ DONE — saved workouts use a bookmark icon and the word "Saved" everywhere (nav, log screen "Add to Saved Workouts", Log/Muscles "Saved" filter, log entries); the star is now only for favorite exercises.
+7. ~~**Six bottom tabs**~~ DONE — Muscles removed from the tab bar; reach it via "View Muscles" on Build or "Tap muscles for details" on Insights → Muscle Coverage (opens This Week). Build stays highlighted while it's open.
+8. ~~**Build screen hierarchy**~~ DONE — Workout of the Week hides once a workout is loaded; the Generate/Manual selection is a solid accent fill; each workout row has a "⇄ Swap" link that replaces the exercise with a similar one (same equipment, overlapping primary muscles).
+9. Workout rows are visually loud — every row ends in a bright red ✕ (see #5 above). Try swipe-to-delete or a quieter icon.
+10. Log cards are mostly buttons — make the card tappable for details/actions; add a summary at the top (workouts this week, streak).
+11. Muscles view with no current workout shows a blank grey figure — default to "This Week" or explain; filter pills wrap to two rows.
+12. Settings — long modal with Done only at the bottom; "Stretch suggestions" uses a native checkbox while equipment uses On/Off toggles; nested-kettlebell picker is hard to read (see #11 above).
+13. Insights chart — "3w" bar labels are ambiguous; y-axis ticks (11/23/34/45) are odd.
+
+Polish:
+- [ ] Manual workouts are timed against Generate's duration setting (20 min by default) without saying so.
+- [ ] Stretch routine titles are blue and read like links.
+- [ ] Accessibility: many tappable `div`s (Sets/Reps/Wt boxes, exercise rows, equipment toggles) aren't buttons; lots of 11px grey helper text.
+
 ---
 
 ## Enhancement #16 — Implementation Plan: Firebase Auth + Firestore

@@ -10,8 +10,8 @@
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png">
 <link rel="shortcut icon" href="favicon.ico">
 <title>Kettle Bell Genie</title>
-<link rel="stylesheet" href="style.css?v=24">
-<link rel="stylesheet" href="auth.css">
+<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="auth.css?v=2">
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
@@ -35,13 +35,22 @@
   </div>
   <div class="fs-upnext" id="fs-upnext"></div>
   <div class="fs-progress" id="fs-progress"></div>
+  <button class="btn fs-set-btn" id="fs-set-btn" onclick="timerSetAction()">&#10003; Done set</button>
   <div class="fs-controls">
     <button class="btn btn-secondary" onclick="timerPrevExercise()">Prev</button>
     <button class="btn btn-secondary" onclick="timerNextExercise()">Next</button>
   </div>
   <div class="fs-bottom-controls">
-    <button class="btn btn-primary" id="fs-pause-btn" onclick="timerTogglePause()">Pause</button>
-    <button class="btn btn-danger" onclick="stopWorkoutTimer()">End Workout</button>
+    <button class="btn btn-secondary" id="fs-pause-btn" onclick="timerTogglePause()">Pause</button>
+    <button class="btn btn-secondary fs-end-btn" onclick="requestEndWorkout()">End</button>
+  </div>
+  <div class="fs-confirm" id="fs-confirm" role="dialog" aria-modal="true" aria-labelledby="fs-confirm-title">
+    <div class="fs-confirm-card">
+      <div class="fs-confirm-title" id="fs-confirm-title">End workout?</div>
+      <div class="fs-confirm-sub" id="fs-confirm-sub"></div>
+      <button class="btn btn-primary btn-block" onclick="hideEndConfirm()">Keep going</button>
+      <button class="btn btn-secondary btn-block fs-end-btn" onclick="endWorkout()">End &amp; log workout</button>
+    </div>
   </div>
 </div>
 
@@ -83,7 +92,7 @@
 <div class="tab-content">
   <div class="tab-panel active" id="tab-build">
     <div id="wotw-card" class="wotw-card" style="margin-bottom:14px"></div>
-    <div class="toggle-group">
+    <div class="toggle-group build-mode-toggle" id="build-mode-toggle">
       <button class="toggle-btn active" onclick="setBuildMode('quick')">Generate</button>
       <button class="toggle-btn" onclick="setBuildMode('manual')">Manual</button>
     </div>
@@ -92,7 +101,7 @@
     <div id="current-workout" style="display:none; margin-bottom:16px">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
         <h3 class="section-title" style="margin-bottom:0">Current Workout</h3>
-        <button class="btn btn-sm btn-secondary" onclick="clearWorkout()">Clear</button>
+        <button class="btn btn-sm btn-secondary" onclick="clearWorkoutWithUndo()">Clear</button>
       </div>
       <div id="workout-source" style="display:none; font-size:11px; color:var(--text2); margin-bottom:10px;"></div>
       <div id="circuit-toggle-wrap" style="margin-bottom:10px; display:flex; align-items:center; gap:10px;">
@@ -248,9 +257,7 @@
         <div class="duration-pill" data-dur="45" onclick="selectDuration(this)">45 min</div>
       </div>
 
-      <div id="weight-note" style="font-size:12px; color:var(--text2); margin-bottom:10px; padding:8px; background:var(--surface2); border-radius:8px;">
-        Using preferred weight: <strong id="pref-weight-display">16 kg</strong> <span style="opacity:.6">( change in Settings )</span>
-      </div>
+      <div id="weight-note" class="weight-note"></div>
 
       <button class="btn btn-primary btn-block" onclick="generateWorkout()" style="margin-top:8px">Generate Workout</button>
       </div>
@@ -305,7 +312,7 @@
     <div class="section-title">Saved Workouts</div>
     <div id="saved-list"></div>
     <div id="saved-empty" class="empty-state">
-      <p>No saved workouts yet. Star a workout when logging to save it here.</p>
+      <p>No saved workouts yet. When you log a workout, tap <strong>Add to Saved Workouts</strong> to keep it here.</p>
     </div>
     <!-- Edit Saved Workout Screen -->
     <div id="saved-edit" style="display:none">
@@ -348,7 +355,7 @@
       <div class="diagram-pill log-pill" data-filter="all" onclick="setDiagramFilter('all')">All</div>
       <div class="diagram-pill log-pill" data-filter="week" onclick="setDiagramFilter('week')">This Week</div>
       <div class="diagram-pill log-pill" data-filter="month" onclick="setDiagramFilter('month')">This Month</div>
-      <div class="diagram-pill log-pill" data-filter="starred" onclick="setDiagramFilter('starred')">Starred</div>
+      <div class="diagram-pill log-pill" data-filter="starred" onclick="setDiagramFilter('starred')">Saved</div>
     </div>
     <div id="diagram-context" style="font-size:13px; color:var(--text2); margin-bottom:14px;">Tap a muscle group to see which exercises activate it.</div>
 
@@ -603,7 +610,7 @@
       <div class="log-pill active" data-filter="all" onclick="setLogFilter('all')">All</div>
       <div class="log-pill" data-filter="week" onclick="setLogFilter('week')">This Week</div>
       <div class="log-pill" data-filter="month" onclick="setLogFilter('month')">This Month</div>
-      <div class="log-pill" data-filter="starred" onclick="setLogFilter('starred')">Starred</div>
+      <div class="log-pill" data-filter="starred" onclick="setLogFilter('starred')">Saved</div>
     </div>
     <div id="log-list"></div>
     <div id="log-empty" class="empty-state">
@@ -646,6 +653,7 @@
         <button class="heatmap-btn" data-days="30" onclick="setHeatmapRange(this,30)">30 days</button>
       </div>
       <div class="diagram-container" id="heatmap-diagram"></div>
+      <button class="btn btn-sm btn-secondary btn-block" style="margin-top:10px" onclick="openMuscleMap('week')">Tap muscles for details &rarr;</button>
     </div>
 
     <div class="card insight-card">
@@ -672,12 +680,8 @@
     Build
   </button>
   <button class="nav-btn" onclick="switchTab('saved')" data-tab="saved">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
     Saved
-  </button>
-  <button class="nav-btn" onclick="switchTab('diagram')" data-tab="diagram">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-    Muscles
   </button>
   <button class="nav-btn" onclick="switchTab('log')" data-tab="log">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
@@ -711,8 +715,8 @@
     </div>
     <div id="log-exercise-summary" style="margin-bottom:14px"></div>
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;padding:10px;background:var(--surface2);border-radius:8px;cursor:pointer" onclick="toggleStar()">
-      <svg id="star-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-      <div><div style="font-size:13px;font-weight:600">Save as favorite</div><div style="font-size:11px;color:var(--text2)">Quickly reload this workout later</div></div>
+      <svg id="star-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+      <div><div style="font-size:13px;font-weight:600">Add to Saved Workouts</div><div style="font-size:11px;color:var(--text2)">Reload it anytime from the Saved tab</div></div>
     </div>
     <div id="save-name-group" style="display:none;margin-bottom:12px">
       <label>Workout Name</label>
@@ -751,6 +755,11 @@
       </div>
     </div>
     <div class="form-group">
+      <label>Rest Between Sets</label>
+      <p style="font-size:11px; color:var(--text2); margin:0 0 8px; opacity:.7">Countdown after each "Done set" in the workout timer</p>
+      <div class="toggle-group" id="rest-toggle"></div>
+    </div>
+    <div class="form-group">
       <label for="body-weight">Body Weight</label>
       <p style="font-size:11px; color:var(--text2); margin:0 0 8px; opacity:.7">Used to estimate calories burned. Leave blank to use 75 kg (165 lb).</p>
       <div style="display:flex; align-items:center; gap:8px">
@@ -775,10 +784,10 @@
     </div>
     <div class="form-group">
       <label style="display:flex; align-items:center; justify-content:space-between; cursor:pointer; margin-bottom:0">
-        <span>Stretch prompt on open</span>
+        <span>Stretch suggestions</span>
         <input type="checkbox" id="stretch-on-open" onchange="setStretchOnOpen(this)" style="width:auto">
       </label>
-      <p style="font-size:11px; color:var(--text2); margin:4px 0 0; opacity:.7">Suggest a stretch routine when you open the app</p>
+      <p style="font-size:11px; color:var(--text2); margin:4px 0 0; opacity:.7">Suggest a stretch when you open the app and a cooldown after logging a workout</p>
     </div>
     <div style="display:flex; gap:8px; margin-top:14px;">
       <button class="btn btn-primary" style="flex:1" onclick="closeSettings()">Done</button>
@@ -790,7 +799,7 @@
 <div class="modal" id="stretch-prompt">
   <div class="modal-backdrop" onclick="dismissStretchPrompt()"></div>
   <div class="modal-content" style="max-width:360px;text-align:center">
-    <h2 style="margin:0 0 4px">Loosen up first?</h2>
+    <h2 style="margin:0 0 4px" id="stretch-prompt-title">Loosen up first?</h2>
     <div style="font-size:16px;font-weight:700;color:var(--blue)" id="stretch-prompt-name"></div>
     <div style="font-size:12px;color:var(--text2);margin-top:2px" id="stretch-prompt-sub"></div>
     <button class="btn btn-primary btn-block" id="stretch-prompt-start" style="margin-top:16px">Start stretching</button>
@@ -818,7 +827,7 @@
 <div class="toast" id="toast"></div>
 
 <script src="firebase-config.js?v=21"></script>
-<script src="firebase-sync.js?v=21"></script>
-<script src="app.js?v=23"></script>
+<script src="firebase-sync.js?v=22"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>
