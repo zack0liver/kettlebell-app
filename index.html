@@ -30,6 +30,7 @@
   <div class="fs-desc-panel" id="fs-desc-panel">
     <div class="fs-desc-name" id="fs-desc-name"></div>
     <div class="fs-desc-text" id="fs-desc-text"></div>
+    <a class="fs-desc-video" id="fs-desc-video" href="#" target="_blank" rel="noopener">&#9654; Watch form videos</a>
     <div class="fs-desc-dismiss">tap to dismiss</div>
   </div>
   <div class="fs-upnext" id="fs-upnext"></div>
@@ -744,10 +745,18 @@
     </div>
     <div class="form-group">
       <label>Unit Preference</label>
-      <select id="unit-pref" onchange="saveSettings()">
-        <option value="kg">Kilograms (kg)</option>
-        <option value="lb">Pounds (lb)</option>
-      </select>
+      <div class="toggle-group" id="unit-toggle">
+        <button class="toggle-btn" data-unit="lb" onclick="setUnit('lb')">Pounds (lb)</button>
+        <button class="toggle-btn" data-unit="kg" onclick="setUnit('kg')">Kilograms (kg)</button>
+      </div>
+    </div>
+    <div class="form-group">
+      <label for="body-weight">Body Weight</label>
+      <p style="font-size:11px; color:var(--text2); margin:0 0 8px; opacity:.7">Used to estimate calories burned. Leave blank to use 75 kg (165 lb).</p>
+      <div style="display:flex; align-items:center; gap:8px">
+        <input type="number" id="body-weight" inputmode="decimal" min="20" max="350" step="1" placeholder="—" onchange="setBodyWeight(this.value)" style="flex:1">
+        <span id="body-weight-unit" style="font-size:13px; color:var(--text2); min-width:20px">lb</span>
+      </div>
     </div>
     <div class="form-group">
       <label>Kettlebells You Own</label>
