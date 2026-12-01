@@ -67,21 +67,20 @@ Design canvas (private — share from its Share menu): https://claude.ai/artifac
 - **Forge flow** page: all 20 phone screens + tab bar in Forge, current features only, with an independent UX review's fixes applied.
 - **Apple Watch** page: 19 watch screens — generate with defaults, saved workouts, phone-free workout (Done set / rest / controls / summary), stretch-first prompt, stretch-only mode.
 
-### Decisions pending
-1. **What to borrow from Studio / Pulse.**
-   - Restyles that fit the "no new features" rule: Studio's rest-countdown ring and numbered set circles (recommended for Forge's rest/set screens).
-   - New features → park as future enhancements: Pulse's "Suggested next" card (pairs with #7), weekly goal rings, "Last time: 3 × 12 @ 35 lb" reminder, up-next list in the timer.
-2. **Watch stretch prompt** — follow the phone's "Stretch suggestions" setting (proposed) or a separate watch-only setting.
-3. **Behavior changes introduced by the redesign** — keep or drop:
-   - Manual build shows "Added" and won't add the same exercise twice (today it allows duplicates).
-   - Sign in / Sign out moves from the header into Settings.
-   - Log entries keep Load visible; Delete moves into a ⋯ menu.
+### Decisions (made Dec 1, 2026)
+1. **Studio pieces → Forge: yes.** Rest countdown is a progress ring and sets are numbered circles (✓ / current / upcoming) on phone and watch. Done on the canvas.
+   - Pulse ideas parked as future enhancements: "Suggested next" card (pairs with #7), weekly goal rings, "Last time: 3 × 12 @ 35 lb" reminder, up-next list in the timer.
+2. **Watch stretch prompt: its own watch setting** ("Stretch before workouts" in watch Settings, independent of the phone's "Stretch suggestions"). Watch Settings screen added (also holds rest time and kettlebell weight for the watch-only v1).
+3. **Keep all three redesign behavior changes:** "Added" in Manual (no duplicates), Sign in/out in Settings, Delete in a ⋯ menu on Log entries.
+4. **Watch scope: full vision, labeled.** v1 = watch-only (generate, run, stretch, save to Apple Health). Later = iPhone companion app for Saved workouts and syncing into the phone Log. The watch never signs in itself — it uses the iPhone app's account.
+5. **Free Apple ID (Personal Team) is enough for v1** — Apple's capability tables list HealthKit, Background modes and App groups for the free tier. Limits: reinstall every 7 days, max 3 own apps per device. User has a Mac.
 
 ### Next steps (pick an order)
 - [ ] **Build Forge into the app** — staged so each step can be checked on the phone: design tokens + fonts → Build/Generate → workout timer → Log/Saved → Insights/Muscles → Stretch → Settings.
-- [ ] **Refine mockups further** before building (fold in decision 1).
+- [x] **Refine mockups** — decisions 1–4 applied on the canvas.
 - [ ] **Apple Health bridge (step 0)** — "Save to Apple Health" via an iOS Shortcut; no App Store needed. See #20.
-- [ ] Later: wrap the site as a native iPhone app (HealthKit, real haptics), then the watchOS app from the mockups (requires Apple Developer account, $99/yr).
+- [ ] **Build the watch app v1 on the user's Mac** (Xcode + free Personal Team; Claude builds via Remote Control on the Mac). Setup: Xcode, Apple ID in Xcode → Accounts, Developer Mode on iPhone + watch.
+- [ ] Later: iPhone companion app (Saved workouts + Log sync for the watch); $99/yr program only if the 7-day reinstall gets annoying or TestFlight is wanted.
 
 ---
 
