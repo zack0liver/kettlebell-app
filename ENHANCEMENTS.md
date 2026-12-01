@@ -30,7 +30,7 @@
 17. ~~Improve Log page — add workout duration (track time from start to end of workout timer) and estimated calories burned per workout~~ DONE — duration is logged from the timer; calories are estimated at ~8 METs × body weight × time (new optional Body Weight setting, defaults to 75 kg) and shown in the log modal and each log row
 18. Insights page — allow user to reorder/customize the layout of insight cards (Top Exercises, Weekly Volume, Muscle Coverage, Try These Next)
 19. Workout queue — create a workout now and schedule it for later today or later in the week, with reminders to complete queued workouts
-20. Insights charts — add toggle views for sets by muscle group, total weight moved, and total time; future integration with Apple Watch data (heart rate, calories, activity rings)
+20. Insights charts — add toggle views for sets by muscle group, total weight moved, and total time; future integration with Apple Watch data (heart rate, calories, activity rings). Watch app mocked up — see "Visual Redesign (Forge) & Apple Watch — Next Steps" below.
 21. ~~Exercise visibility by difficulty — indicate to beginner/intermediate users that more exercises exist at higher levels. One idea: in Manual Build search, show locked exercises grayed out with their difficulty badge but don't allow adding them to the workout~~ DONE — Manual Build lists exercises above your level (that you have the equipment for) in a grayed-out "More at higher levels" section with a lock icon; tapping one explains how to unlock it
 22. Auth-gate the exercise database — move the EXERCISES array out of app.js and into Firestore, requiring sign-in to fetch it. Prevents the full exercise list from being downloaded by anyone who can access the site. Tradeoff: adds friction for new users browsing before creating an account; exercises are still extractable via DevTools Network tab by a signed-in user, but the bar is meaningfully higher than a public static file.
 23. Design inspiration — a muscle-diagram + exercise site (great muscle diagrams and exercise content) worth drawing from for #13 (muscle diagrams) and #2 (exercise illustrations). Posted by the "websites you should know" guy. TODO: add the actual link — _placeholder, URL TBD_.
@@ -58,6 +58,30 @@ Polish:
 - [ ] Manual workouts are timed against Generate's duration setting (20 min by default) without saying so.
 - [ ] Stretch routine titles are blue and read like links.
 - [ ] Accessibility: many tappable `div`s (Sets/Reps/Wt boxes, exercise rows, equipment toggles) aren't buttons; lots of 11px grey helper text.
+
+
+## Visual Redesign (Forge) & Apple Watch — Next Steps (Dec 1, 2026)
+
+Design canvas (private — share from its Share menu): https://claude.ai/artifact/KuaR9q6cxBSivSAdi7aBRF
+- **Directions** page: three looks explored — A · Forge (chosen), B · Studio, C · Pulse.
+- **Forge flow** page: all 20 phone screens + tab bar in Forge, current features only, with an independent UX review's fixes applied.
+- **Apple Watch** page: 19 watch screens — generate with defaults, saved workouts, phone-free workout (Done set / rest / controls / summary), stretch-first prompt, stretch-only mode.
+
+### Decisions pending
+1. **What to borrow from Studio / Pulse.**
+   - Restyles that fit the "no new features" rule: Studio's rest-countdown ring and numbered set circles (recommended for Forge's rest/set screens).
+   - New features → park as future enhancements: Pulse's "Suggested next" card (pairs with #7), weekly goal rings, "Last time: 3 × 12 @ 35 lb" reminder, up-next list in the timer.
+2. **Watch stretch prompt** — follow the phone's "Stretch suggestions" setting (proposed) or a separate watch-only setting.
+3. **Behavior changes introduced by the redesign** — keep or drop:
+   - Manual build shows "Added" and won't add the same exercise twice (today it allows duplicates).
+   - Sign in / Sign out moves from the header into Settings.
+   - Log entries keep Load visible; Delete moves into a ⋯ menu.
+
+### Next steps (pick an order)
+- [ ] **Build Forge into the app** — staged so each step can be checked on the phone: design tokens + fonts → Build/Generate → workout timer → Log/Saved → Insights/Muscles → Stretch → Settings.
+- [ ] **Refine mockups further** before building (fold in decision 1).
+- [ ] **Apple Health bridge (step 0)** — "Save to Apple Health" via an iOS Shortcut; no App Store needed. See #20.
+- [ ] Later: wrap the site as a native iPhone app (HealthKit, real haptics), then the watchOS app from the mockups (requires Apple Developer account, $99/yr).
 
 ---
 

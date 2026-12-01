@@ -1,5 +1,17 @@
 # Session Log
 
+## Session 5 — Nov 30 – Dec 1, 2026
+
+### Shipped (PRs #6, #7)
+- Easy wins: calorie estimate + body weight setting (#17), favorite exercises (#9), locked higher-level exercises (#21), form-video links (#3), lb/kg toggle (unit dropdown bug)
+- UX review items 1–8: wall-clock timer + screen wake lock + time-up/rest cues, End confirmation + Undo toasts, Done-set tracking with rest countdown and editable actuals in the log, stretch prompt only on return visits + post-workout cooldown, inline first-run weight picker, bookmark/"Saved" terminology, 5-tab nav, Build screen tweaks (Swap, WOTW hidden when loaded)
+- iOS Safari: audio re-armed on every timer tap
+
+### Design (not yet in code)
+- Visual directions A/B/C → **Forge** chosen; full Forge phone flow mocked and reviewed; Apple Watch app mocked (incl. stretch-first and stretch-only)
+- Canvas: https://claude.ai/artifact/KuaR9q6cxBSivSAdi7aBRF
+- Open decisions + next steps: see ENHANCEMENTS.md → "Visual Redesign (Forge) & Apple Watch — Next Steps"
+
 ## Session 4 — Feb 15, 2026
 
 ### Major: Firebase Auth + Firestore Integration
