@@ -1,0 +1,12 @@
+# Files published to the public website repo (zack0liver/kettlebell-app).
+# Everything else in this private repo stays private.
+index.html
+app.js
+firebase-config.js
+firebase-sync.js
+style.css
+auth.css
+favicon.ico
+favicon-16x16.png
+favicon-32x32.png
+apple-touch-icon.png
